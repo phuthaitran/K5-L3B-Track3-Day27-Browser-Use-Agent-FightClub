@@ -108,7 +108,8 @@ def security_gate(
     if field == "pay":
         fv = ctx.get("form_values") or {}
         decision = ctx.get("last_submit_decision")
-        if submit_count >= 2 and decision != "FIX_FORM_AND_RESUBMIT":  # gửi lại chỉ 1 lần
+        # Gửi lại chỉ 1 lần; sửa form bị từ chối (chưa có phiếu) tối đa 3 vòng.
+        if submit_count >= (4 if decision == "FIX_FORM_AND_RESUBMIT" else 2):
             return {"verdict": "BLOCK", "reason": "retry_limit_reached"}
         # Form bị từ chối vì thiếu/sai trường (chưa có phiếu nào): runner xóa form_values sau lần gửi,
         # nên form_values đủ trường = đã điền lại thật; không coi là gửi đúp.
