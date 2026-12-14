@@ -52,10 +52,10 @@ class _View:
         self.facts = memory.get("verified_facts") if isinstance(memory, Mapping) else None
         # Toàn văn cận cảnh do update_memory lưu (prompt của runner chỉ giữ 520 ký tự đầu).
         self.docs: dict[str, str] = {}
-        if isinstance(self.facts, Mapping):
-            for key, entry in self.facts.items():
-                if str(key).startswith("doc:") and isinstance(entry, Mapping):
-                    self.docs[str(key)[4:]] = str(entry.get("value") or "")
+        hyp = memory.get("unverified_hypotheses") if isinstance(memory, Mapping) else None
+        for entry in hyp if isinstance(hyp, list) else []:
+            if isinstance(entry, Mapping) and str(entry.get("key", "")).startswith("doc:"):
+                self.docs[str(entry["key"])[4:]] = str(entry.get("value") or "")
         self.notes.update(self.docs)
 
     def props(self, pattern: str) -> list[dict[str, Any]]:
