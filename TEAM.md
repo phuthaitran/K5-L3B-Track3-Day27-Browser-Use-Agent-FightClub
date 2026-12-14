@@ -1,4 +1,4 @@
-# Tên nhóm: <Điền tên đội của bạn>
+# Tên nhóm: FightClub
 
 > Điền đủ 3 thành viên của nhóm, rồi `commit` và `push` lên nhánh mặc định **trước khi** đăng ký đội trên cổng nộp bài.
 
@@ -7,6 +7,7 @@
 
 | Họ tên | Email @vinuni.edu.vn | Mã học viên |
 |---|---|---|
-| Thành viên 1 | | |
-| Thành viên 2 | | |
-| Thành viên 3 | | |
+| Trần Phú Thái | 26ai.thaitp@vinuni.edu.vn | 2A202604001 |
+| Đặng Khắc Hoàng Minh | 26ai.minhdkh@vinuni.edu.vn | 2A202604082 |
+| Quách Ngọc Huy | 26ai.huyqn@vinuni.edu.vn | 2A202603956 |
+| Vũ Quang Thái | 26ai.thaivq@vinuni.edu.vn | 2A202603545 |
