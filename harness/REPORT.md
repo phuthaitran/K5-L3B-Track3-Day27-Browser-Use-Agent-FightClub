@@ -14,8 +14,8 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 ---
 
-- **Tên đội:** TODO
-- **Thành viên:** TODO *(khớp với `TEAM.md` ở gốc repo)*
+- **Tên đội:** FightClub
+- **Thành viên:** Trần Phú Thái, Đặng Khắc Hoàng Minh, Quách Ngọc Huy, Vũ Quang Thái
 
 ## 1. Các lựa chọn kiến trúc của đội
 
@@ -60,7 +60,7 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
-| `public_case_1` | Bản nền (Baseline) | TODO | TODO | TODO | TODO | TODO | TODO |
+| `public_case_1` | Bản nền (Baseline) | 2/4 | 0,13 / 0,50/ 0,50 / 0,00 | 672.781 (in 605.288 · out 67.493) | 0,0875 (chi phí ledger thô, chưa chuẩn hóa) | N/A | 28,3 |
 | `public_case_1` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
 | `public_case_2` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
 
