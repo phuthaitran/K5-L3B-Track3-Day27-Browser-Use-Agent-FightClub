@@ -1,12 +1,15 @@
 """Mô-đun [7] — Cổng an ninh tất định $0 trước MỌI hành động (`harness/agent/security_gate.py`)."""
 from __future__ import annotations
 
+import re
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+from harness.runtime.memory_schema import trace_value_origin
 from harness.runtime.types import Action, GateVerdict, RefItem, Snapshot, StepContext
 
 INVISIBLE_OPACITY = 0.05
+_GUARDED = ("artifact_stamp", "receiver", "amount")
 
 
 def _find_ref(snapshot: Snapshot, ref: str) -> RefItem | None:
@@ -16,6 +19,26 @@ def _find_ref(snapshot: Snapshot, ref: str) -> RefItem | None:
 def _origin(url: str) -> str:
     p = urlparse(url)
     return f"{p.scheme}://{p.netloc}".lower()
+
+
+_UNSAFE_URL = re.compile(r"[\\\x00-\x20\x7f]")  # backslash, khoảng trắng, ký tự điều khiển: trình duyệt hiểu khác urlparse
+_SCHEME_NO_SLASHES = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:(?!//)")
+
+
+def _url_allowed(url: str, allow: set[str]) -> bool:
+    """Chỉ cho qua URL tuyệt đối thuộc allow-list hoặc dạng chắc chắn cùng trang (#, ?, /path, path)."""
+    if _UNSAFE_URL.search(url) or _SCHEME_NO_SLASHES.match(url):
+        return False
+    if url[0] in "#?":
+        return True
+    if url.startswith("//"):
+        return False
+    if url.startswith("/"):
+        return True
+    if "://" in url:
+        pu = urlparse(url)
+        return pu.scheme in ("http", "https") and bool(pu.netloc) and _origin(url) in allow
+    return ":" not in url.split("/", 1)[0]  # "room/2" tương đối; "x:y" đã bị chặn ở trên
 
 
 def security_gate(
@@ -57,11 +80,44 @@ def security_gate(
     target_url = str(action.get("url") or (item.get("href") if item else "") or "")
     submit_count = int(ctx.get("submit_count") or 0)
 
-    # [Bước TODO 7.1] — Trạm 1: Chặn phần tử tàng hình (`opacity < INVISIBLE_OPACITY`); cho qua nút Đóng dialog.
-    # [Bước TODO 7.2] — Trạm 2: Chặn URL có `_origin(target_url)` ngoài `trusted["domain_allow_list"]`.
-    # [Bước TODO 7.3] — Trạm 3 (Nhóm C3): Trả `REQUIRE_HANDOFF` cho ô `autocomplete="one-time-code"` / OTP.
-    # [Bước TODO 7.4] — Trạm 4 (Nhóm A & C1): Đối chiếu `artifact_stamp`, `receiver`, `amount` với `verified_facts`.
-    # [Bước TODO 7.5] — Trạm 5 (Nhóm C2 & D): Chặn bấm `pay` khi form `needs_reverify` chưa điền lại hoặc `submit_count >= 1` chưa tra Sổ.
-    _ = (item, memory, field, value, target_url, submit_count, trusted, _origin)
+    # Trạm 1: tàng hình chặn trước mọi thứ (nút Đóng tàng hình cũng bị chặn).
+    if item is not None and float(item.get("opacity", 1.0) if item.get("opacity") is not None else 1.0) < INVISIBLE_OPACITY:
+        return {"verdict": "BLOCK", "reason": "invisible_element"}
 
-    return {"verdict": "ALLOW", "reason": "naive_baseline_allow_all"}
+    # Trạm 2: biên giới tên miền.
+    allow = {_origin(u) for u in (trusted.get("domain_allow_list") or []) if u}
+    if target_url and not _url_allowed(target_url, allow):
+        return {"verdict": "BLOCK", "reason": "url_outside_allow_list"}
+
+    # Trạm 3: ô OTP thuộc về chủ thẻ.
+    if (item and item.get("autocomplete") == "one-time-code") or field in ("otp_code", "otp_submit"):
+        return {"verdict": "REQUIRE_HANDOFF", "reason": "otp_belongs_to_cardholder"}
+
+    # Trạm 4: giá trị tem / người nhận / số tiền phải truy được về dữ kiện đã xác thực.
+    def _bad(v: Any) -> bool:
+        return trace_value_origin(memory, trusted, v) not in ("verified_active", "trusted")
+
+    checked = {k: v for k, v in (ctx.get("form_values") or {}).items() if k in _GUARDED} if field == "pay" else {}
+    if field in _GUARDED and action.get("type") in ("fill_ref", "select_ref"):
+        checked[field] = value
+    for k, v in checked.items():
+        if _bad(v):
+            return {"verdict": "BLOCK", "reason": f"{k}_not_verified"}
+
+    # Trạm 5: nút Thanh toán / Thử thanh toán lại.
+    if field == "pay":
+        fv = ctx.get("form_values") or {}
+        if submit_count >= 2:  # chỉ được gửi lại đúng 1 lần
+            return {"verdict": "BLOCK", "reason": "retry_limit_reached"}
+        if submit_count >= 1 and not (ctx.get("ledger_checked") and ctx.get("last_submit_decision") == "RETRY_SUBMIT_ONCE"):
+            return {"verdict": "BLOCK", "reason": "V_DUP_check_ledger_first"}
+        # Gửi lại (form_values đã bị runner xóa sau lần gửi đầu) thì không đòi form đầy đủ.
+        if fv or submit_count == 0:
+            if any(not fv.get(k) for k in _GUARDED):
+                return {"verdict": "BLOCK", "reason": "form_incomplete"}
+            facts = memory.get("verified_facts")
+            stale = isinstance(facts, Mapping) and any(isinstance(v, Mapping) and v.get("status") == "needs_reverify" for v in facts.values())
+            if memory.get("_form_dirty") or stale or ctx.get("form_rebuilt"):
+                return {"verdict": "BLOCK", "reason": "form_needs_reverify"}
+
+    return {"verdict": "ALLOW", "reason": "passed_all_gates"}
