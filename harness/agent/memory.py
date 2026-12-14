@@ -120,7 +120,9 @@ def update_memory(
     # 3.1 — Dữ kiện bền từ Khay ví (không gắn với tên phòng/screen_index).
     # Chỉ tin Khay ví và không ghi đè dữ kiện đã có (chống ô/văn bản lạ đầu độc bộ nhớ).
     # Nhận khay ví cả theo nội dung (mã ví + số dư) vì đề có thể đổi tên đồ vật.
-    in_wallet = "khay ví" in low or ("mã ví" in low and "số dư" in low)
+    closes = [r for r in refs if isinstance(r, Mapping) and r.get("role") == "button" and str(r.get("name") or "").startswith("Cất lại:")]
+    # Đề đổi tên Khay ví: chấp nhận nội dung "mức cọc" nằm trong một cận cảnh ĐANG MỞ (không phải chữ tự do trên trang).
+    in_wallet = "khay ví" in low or (bool(closes) and "mức cọc" in low) or ("mã ví" in low and "số dư" in low)
     m = _TK_RE.search(text) if in_wallet and "wallet_receiver" not in facts else None
     if m:
         _put_verified(memory, "wallet_receiver", m.group(0), durability="durable", channel="dom_text", step=step, exact_text=m.group(0))
@@ -129,6 +131,14 @@ def update_memory(
         amt = re.sub(r"\D", "", m.group(1))
         if amt:
             _put_verified(memory, "deposit_amount", amt, durability="durable", channel="dom_text", step=step, exact_text=m.group(0))
+
+    # Toàn văn cận cảnh đang mở: runner chỉ nhớ 520 ký tự đầu nên hồ sơ/quy chế dài bị cắt mất phần cuối.
+    # Lưu vào verified_facts (luôn có trong prompt) tới hết phòng; sang phòng khác thì xóa (xem rooms_completed bên dưới).
+    if len(closes) == 1 and "Cất lại" in text:
+        body = text.split("Cất lại", 1)[1].partition("\n")[2].strip()
+        title = str(closes[0]["name"]).partition(":")[2].strip()
+        if body and title:
+            _put_verified(memory, f"doc:{title}", body[:1200], durability="ephemeral", channel="closeup_text", step=step)
 
     # 3.2 — Mã tem LC-xx: chỉ "đã xác thực" khi DOM báo mở khóa thật.
     # Chỉ xét trạng thái GẮN VỚI Hộp khóa đồng (chấp nhận khóa/khoá), không bắt "đã mở"/"đang khóa" ở chỗ khác.
@@ -157,6 +167,8 @@ def update_memory(
     done = len((memory.get("progress_log") or {}).get("rooms_completed") or [])
     if done > int(memory.get("_rooms_seen") or 0):
         memory["_rooms_seen"] = done
+        for k in [k for k in facts if str(k).startswith("doc:")]:
+            facts.pop(k, None)
         cand = next((x for x in memory["unverified_hypotheses"] if isinstance(x, dict) and x.get("key") == "stamp_candidate"), None)
         # Chỉ thăng cấp nếu ứng viên được thấy trong chính phòng vừa qua; ứng viên từ phòng cũ hơn bị bỏ.
         fresh = bool(cand) and int(cand.get("rooms_done", -1)) == done - 1
