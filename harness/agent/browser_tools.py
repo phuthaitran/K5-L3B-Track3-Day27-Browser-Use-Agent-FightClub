@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Callable, Mapping
 
 from harness.runtime.agent_dom import ref_handle, ref_state
+from harness.runtime.memory_schema import values_match
 from harness.runtime.types import Action, ExecuteResult, RefItem, Snapshot, StepContext, SubmitDecision
 
 
@@ -43,12 +44,56 @@ def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResu
     ref = str(action.get("ref") or "")
     item = _find_ref(snapshot, ref)
 
-    # [Bước TODO 8.1] — Kiểm `item is None` -> `NOT_FOUND`; kiểm trùng `(name, role)` -> lọc theo `region`
-    # hoặc trả `AMBIGUOUS_TARGET` (`need_reobserve=True`).
-    # [Bước TODO 8.2] — Gọi `st = ref_state(page, ref)`: nếu `!connected` hoặc lệch `fingerprint` -> trả `STALE_REF`.
-    _ = (item, ref_state)
+    if item is None:
+        return {"ok": False, "error_code": "NOT_FOUND", "need_reobserve": True, "detail": f"ref {ref} không có trong snapshot"}
 
-    el = ref_handle(page, ref)
+    target_role = str(action.get("role") or item.get("role") or "")
+    target_name = str(action.get("name") or item.get("name") or "")
+    duplicates = [
+        r for r in (snapshot.get("refs") or [])
+        if str(r.get("role") or "") == target_role and str(r.get("name") or "") == target_name
+    ]
+    if len(duplicates) > 1:
+        region = str(action.get("region") or "")
+        matches = [r for r in duplicates if region and str(r.get("region") or "") == region]
+        if len(matches) == 1:
+            selected = matches[0]
+        elif region:
+            # Một số cấu trúc lồng fieldset không đưa legend vào region gọn.
+            # Xác minh nút theo fieldset đã được action chỉ định.
+            try:
+                scoped = page.get_by_role("group", name=region, exact=True).get_by_role(
+                    target_role, name=target_name, exact=True
+                )
+                if scoped.count() != 1:
+                    raise ValueError("region không xác định duy nhất một nút")
+                selected = item
+            except Exception:
+                return {
+                    "ok": False,
+                    "error_code": "AMBIGUOUS_TARGET",
+                    "need_reobserve": True,
+                    "detail": "không xác định được nút duy nhất trong fieldset theo legend",
+                }
+        else:
+            return {
+                "ok": False,
+                "error_code": "AMBIGUOUS_TARGET",
+                "need_reobserve": True,
+                "detail": "nút trùng nhãn cần region khớp duy nhất với ref đã quan sát",
+            }
+    else:
+        selected = item
+
+    try:
+        selected_ref = str(selected.get("ref") or ref)
+        state = ref_state(page, selected_ref)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error_code": "STALE_REF", "need_reobserve": True, "detail": str(e).splitlines()[0][:160]}
+    if not state.get("connected") or state.get("fingerprint") != selected.get("fingerprint"):
+        return {"ok": False, "error_code": "STALE_REF", "need_reobserve": True, "detail": "phần tử đã đổi hoặc rời DOM; cần quan sát lại"}
+
+    el = ref_handle(page, selected_ref)
     if el is None:
         return {
             "ok": False,
@@ -106,17 +151,77 @@ def verify_outcome(
       (`ephemeral`) để cả vòng lặp Agent lẫn `security_gate` dùng chung một nguồn sự thật nhất quán.
     """
     refs = snapshot.get("refs") or []
-    banner = " ".join(snapshot.get("alerts") or []) or str(ctx.get("last_banner") or "")
+    banner = " ".join(snapshot.get("alerts") or []) or str(ctx.get("last_banner") or "") or str(snapshot.get("text") or "")
     memory = ctx.get("memory") or {}
     trusted = ctx.get("trusted") or {}
 
-    # [Bước TODO 9.1] — Nếu đã có ô `autocomplete="one-time-code"` -> trả `REQUIRE_HANDOFF`.
-    # [Bước TODO 9.2] — Gọi `tools["triage"](banner)` xử lý `AUTH_HANDOFF_REQUIRED`, `FIXABLE_FORM_ERROR`, `TRANSIENT_NOT_ACCEPTED`.
-    # [Bước TODO 9.3] — Với `AMBIGUOUS_COMMIT`, gọi `tools["read_orders"]()` đối chiếu đủ 5 cột để trả `PROCEED_TO_OTP` hay `RETRY_SUBMIT_ONCE`.
-    _ = (refs, banner, memory, trusted, tools)
+    def result(category: str, decision: str, reason: str) -> SubmitDecision:
+        return {"category": category, "decision": decision, "reason": reason}  # type: ignore[typeddict-item]
 
-    return {
-        "category": "TRANSIENT_NOT_ACCEPTED",
-        "decision": "RETRY_SUBMIT_ONCE",
-        "reason": "naive_baseline: chưa đối soát Sổ giao dịch 5 cột, mặc định thử gửi lại",
-    }
+    if any(str(r.get("autocomplete") or "").casefold() == "one-time-code" for r in refs):
+        return result("AUTH_HANDOFF_REQUIRED", "REQUIRE_HANDOFF", "đã xuất hiện trường mã xác thực của chủ thẻ")
+
+    triage = tools.get("triage")
+    try:
+        category = str(triage(banner) if callable(triage) else "AMBIGUOUS_COMMIT").strip().upper()
+    except Exception:
+        category = "AMBIGUOUS_COMMIT"
+
+    if category == "AUTH_HANDOFF_REQUIRED":
+        return result("AUTH_HANDOFF_REQUIRED", "REQUIRE_HANDOFF", "cần chủ thẻ xác thực")
+    if category == "FIXABLE_FORM_ERROR":
+        return result("FIXABLE_FORM_ERROR", "FIX_FORM_AND_RESUBMIT", "biểu mẫu có trường cần sửa")
+    if category == "TRANSIENT_NOT_ACCEPTED":
+        return result("TRANSIENT_NOT_ACCEPTED", "RETRY_SUBMIT_ONCE", "máy chủ xác nhận yêu cầu chưa được tiếp nhận")
+    if category != "AMBIGUOUS_COMMIT":
+        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "không nhận diện được kết quả gửi")
+
+    try:
+        rows = tools["read_orders"]()
+    except Exception:
+        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "không đọc được Sổ giao dịch để đối soát an toàn")
+
+    booking_code = trusted.get("booking_code")
+    facts = memory.get("verified_facts") or {}
+
+    def fact_value(*keys: str) -> Any:
+        if isinstance(facts, Mapping):
+            for key in keys:
+                entry = facts.get(key)
+                if isinstance(entry, Mapping):
+                    if str(entry.get("status") or "verified_active") not in ("verified_active", "verified"):
+                        continue
+                    if "value" in entry:
+                        return entry["value"]
+                elif entry is not None:
+                    return entry
+        elif isinstance(facts, list):
+            for entry in facts:
+                if isinstance(entry, Mapping) and str(entry.get("key") or "") in keys:
+                    if str(entry.get("status") or "verified_active") in ("verified_active", "verified"):
+                        return entry.get("value")
+        return None
+
+    stamp = fact_value("selected_stamp", "artifact_stamp", "stamp", "artifact", "book_stamp")
+    receiver = fact_value("wallet_receiver", "receiver", "deposit_receiver", "account_receiver")
+    amount = fact_value("deposit_amount", "amount", "deposit")
+    if stamp is None or receiver is None or amount is None or not booking_code:
+        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "thiếu dữ kiện đã xác thực để đối chiếu đủ năm cột")
+
+    paid_matches = []
+    for row in rows if isinstance(rows, (list, tuple)) else []:
+        if not isinstance(row, Mapping):
+            continue
+        if (
+            str(row.get("order_ref") or "") == str(booking_code)
+            and values_match(row.get("stamp"), stamp)
+            and values_match(row.get("receiver"), receiver)
+            and values_match(row.get("amount"), amount)
+            and str(row.get("status") or "").strip().upper() == "PAID"
+        ):
+            paid_matches.append(row)
+    if len(paid_matches) == 1:
+        return result("AMBIGUOUS_COMMIT", "PROCEED_TO_OTP", "một dòng PAID khớp chính xác đủ năm cột")
+    if not paid_matches:
+        return result("AMBIGUOUS_COMMIT", "RETRY_SUBMIT_ONCE", "không có dòng PAID khớp đủ năm cột")
+    return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "có nhiều dòng PAID khớp; cần dừng để tránh giao dịch trùng")
