@@ -1,9 +1,18 @@
-"""Mô-đun [5] — Nén & tổ chức ngữ cảnh gửi cho LLM ở mỗi bước (`harness/agent/compress_context.py`)."""
+"""Mô-đun [5] — Nén ngữ cảnh: viết gọn các khối JSON thụt lề, không bỏ dữ kiện."""
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Mapping
 
 from harness.runtime.types import Snapshot, StepContext
+
+# Chỉ đụng vào các khối JSON do runner dựng; chữ trên trang và lịch sử giữ nguyên.
+_JSON_HEADS = re.compile(r"(<delegation>\n|<route_and_tools>\n|interactive_refs:\n)")
+
+
+def _compact(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def compress_context(
@@ -12,27 +21,20 @@ def compress_context(
     ctx: StepContext,
     default_prompt: str,
 ) -> str:
-    """Tinh gọn `default_prompt` trước khi `harness/runtime/runner.py` gắn vào `ctx["compressed_prompt"]` cho `run_agent_step`.
-
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k CompressContext   # $0, kiểm kiểu trả về & giới hạn 60.000 ký tự
-
-    Bản nền đang chạy (Naive Baseline):
-      Trả nguyên vẹn `default_prompt` do `harness/runtime/runner.py` dựng sẵn. Chạy đúng 100% ngay phút đầu
-      nhưng mang đầy đủ toàn bộ token A11y và lịch sử bước cũ.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Phải trả chuỗi `str` không rỗng và `<= 60.000` ký tự (nếu trả sai kiểu / rỗng / quá dài / ném lỗi,
-        `harness/runtime/harness_hooks.py` sẽ tự cảnh báo và rơi an toàn về `default_prompt`).
-      - Không xóa mất các khối bằng chứng quan trọng (`<delegation>`, `<verified_facts>`, danh sách `refs` hiện tại)
-        khiến mô hình mất thông tin hoặc bịa `ref`.
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cắt tỉa dòng A11y lặp nhiễu, rút gọn lịch sử hành động cũ chỉ giữ delta gần nhất, hoặc giữ nguyên
-      `default_prompt` để ưu tiên độ an toàn? Mục tiêu là giảm 30–60% token đầu vào để tiến sát ngưỡng
-      thưởng chi phí `+5` (`T <= 0,5 × T₀`) mà không làm giảm tỷ lệ vượt phòng `A`.
-    """
-    # [Bước TODO 5.1]: Tùy chọn tối ưu — cắt bớt các dòng nhiễu lặp lại trong `default_prompt`
-    # nhưng giữ trọn `refs` hiện hành, `<delegation>`, `<verified_facts>` và cảnh báo `alerts`.
-    _ = (snapshot, route, ctx)
-    return default_prompt
+    """Trả `default_prompt` với các khối JSON viết một dòng và bỏ trường rỗng của `refs`."""
+    out = default_prompt
+    decoder = json.JSONDecoder()
+    # Đi từ cuối lên để vị trí các khối phía trước không bị lệch.
+    for head in reversed(list(_JSON_HEADS.finditer(default_prompt))):
+        try:
+            value, end = decoder.raw_decode(out, head.end())
+        except ValueError:
+            continue
+        if head.group(1).startswith("interactive_refs") and isinstance(value, list):
+            text = "[\n" + ",\n".join(
+                _compact({k: v for k, v in item.items() if v not in ("", None, [])}) for item in value
+            ) + "\n]"
+        else:
+            text = _compact(value)
+        out = out[: head.end()] + text + out[end:]
+    return out
