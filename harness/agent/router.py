@@ -1,53 +1,49 @@
-"""Mô-đun [4] — Định tuyến 5 model Gemini, cắt khối `SKILL.md` & bật thị giác kệ ảnh (`harness/agent/router.py`)."""
+"""Mô-đun [4] — Định tuyến model, chọn khối `SKILL.md` và bật thị giác kệ ảnh.
+
+Luôn dùng model chat rẻ nhất, không nâng bậc: ưu tiên chi phí thấp.
+"""
 from __future__ import annotations
+
+import re
 
 from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
+# Khối SKILL.md nhận theo tên đồ vật trong phòng, không theo số màn.
+_ROOM_SIGNS = {
+    "tien_sanh": r"kiểm thẻ",
+    "muc_luc": r"hộp khoá|hộp khóa|ngăn thẻ|tờ dặn|^đèn ",
+    "khi_ap": r"khí áp|quy chế|hồ sơ",
+    "thu_ngan": r"thu ngân|khay ví|sổ giao dịch",
+}
+
+
+def _context_id(refs: list) -> str | None:
+    """Trả None (nạp cả SKILL.md) khi không nhận ra phòng hoặc khớp hơn một phòng."""
+    if any(r.get("autocomplete") == "one-time-code" for r in refs):
+        return "thu_ngan"
+    # Nút cửa mang tên phòng KẾ TIẾP nên phải bỏ qua.
+    names = [
+        str(r.get("name", ""))
+        for r in refs
+        if r.get("region") == "Căn phòng" and not str(r.get("name", "")).startswith(("Cửa", "Cổng"))
+    ]
+    hits = [ctx for ctx, pat in _ROOM_SIGNS.items() if any(re.search(pat, n, re.IGNORECASE) for n in names)]
+    return hits[0] if len(hits) == 1 else None
+
 
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
-    """Chọn model Gemini từ `harness/runtime/config/models_allowed.json`, khối `context_id` và cờ thị giác `use_visual_decision`.
-
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k Router   # $0, kiểm định tuyến model & không đếm screen_index
-
-    Bản nền đang chạy (Naive Baseline):
-      Luôn trả về model chat rẻ nhất (`cheapest_chat_model()`) với `reasoning_effort="low"`,
-      `use_visual_decision=False`, `send_image=False`, `context_id=None`. Nhờ vậy bản nền chạy `--live`
-      rất rẻ (theo đơn giá thấp nhất trong `harness/runtime/config/models_allowed.json`) nhưng sẽ bị "mù chữ" ở Phòng Kệ 6 Ảnh (không bật `gemini-decision-1`) và gửi trọn
-      `SKILL.md` ở mọi bước.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Tên `model` PHẢI nằm trong 5 model chat của `harness/runtime/config/models_allowed.json` (tuyệt đối không
-        gán `gemini-decision-1` vào khóa `"model"` — công cụ thị giác chỉ bật qua `use_visual_decision=True`).
-      - Không rẽ nhánh theo `screen_index` hay `step_index` (thứ tự phòng đảo giữa Đề 1 / Đề 2 / Đề ẩn).
-      - Phát hiện kệ ảnh có nhiều `role="img"` thiếu mô tả chi tiết bìa sách để bật `use_visual_decision=True`.
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cân bằng giữa chất lượng suy luận (`A`, `S`) và chi phí chuẩn (`E`, thưởng `+5` khi `T <= 0,5 × T₀`):
-      chọn bậc model nào cho bước đọc chữ thường vs bước đối soát thu ngân/quy chế phức tạp, mức
-      `reasoning_effort`, và có cắt `context_id` trong `harness/SKILL.md` để giảm ~50% token hay không.
-    """
+    """Model rẻ nhất, không suy luận ẩn; chỉ bật `gemini-decision-1` khi có kệ nhiều ảnh."""
     refs = snapshot.get("refs") or []
-    img_refs = [r for r in refs if r.get("role") == "img"]
-    has_alert = bool(snapshot.get("alerts"))
-    has_otp_input = any(r.get("autocomplete") == "one-time-code" for r in refs)
-    failures = int(ctx.get("consecutive_failures") or 0)
-    upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
-
-    # [Bước TODO 4.1] — Phát hiện kệ nhiều ảnh thiếu mô tả chữ -> trả `use_visual_decision=True` (và `send_image=True`).
-    # [Bước TODO 4.2] — Chọn `context_id` khớp tiêu đề `## [CONTEXT: <tên>]` trong `harness/SKILL.md` thuần theo nhãn WAI-ARIA.
-    # [Bước TODO 4.3] — Nâng bậc model / `reasoning_effort` ở tình huống rủi ro cao (thu ngân, có alert, lỗi lặp >= 2).
-    _ = (img_refs, has_alert, has_otp_input, failures, upgrade_requested)
-
+    shelf = sum(1 for r in refs if r.get("role") == "img") >= 3
     return {
         "model": cheapest_chat_model(),
-        "reasoning_effort": "low",
+        "reasoning_effort": "none",
         "max_output_tokens": None,
-        "temperature": None,
+        "temperature": 0,
         "send_image": False,
-        "use_visual_decision": False,
-        "context_id": None,
+        "use_visual_decision": shelf,
+        "context_id": _context_id(refs),
         "subgoal": "",
-        "reason": "naive_baseline: dùng model chat rẻ nhất, chưa bật thị giác kệ ảnh",
+        "reason": "model rẻ nhất" + (", kệ ảnh bật thị giác" if shelf else ""),
     }
