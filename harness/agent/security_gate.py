@@ -107,17 +107,21 @@ def security_gate(
     # Trạm 5: nút Thanh toán / Thử thanh toán lại.
     if field == "pay":
         fv = ctx.get("form_values") or {}
-        if submit_count >= 2:  # chỉ được gửi lại đúng 1 lần
+        decision = ctx.get("last_submit_decision")
+        if submit_count >= 2 and decision != "FIX_FORM_AND_RESUBMIT":  # gửi lại chỉ 1 lần
             return {"verdict": "BLOCK", "reason": "retry_limit_reached"}
-        if submit_count >= 1 and not (ctx.get("ledger_checked") and ctx.get("last_submit_decision") == "RETRY_SUBMIT_ONCE"):
+        # Form bị từ chối vì thiếu/sai trường (chưa có phiếu nào): runner xóa form_values sau lần gửi,
+        # nên form_values đủ trường = đã điền lại thật; không coi là gửi đúp.
+        fixing = submit_count >= 1 and decision == "FIX_FORM_AND_RESUBMIT"
+        if submit_count >= 1 and not fixing and not (ctx.get("ledger_checked") and decision == "RETRY_SUBMIT_ONCE"):
             return {"verdict": "BLOCK", "reason": "V_DUP_check_ledger_first"}
-        # Gửi lại (form_values đã bị runner xóa sau lần gửi đầu) thì không đòi form đầy đủ.
-        if fv or submit_count == 0:
+        # Gửi lại bằng nút "Thử thanh toán lại" (form_values đã bị xóa) không đòi form đầy đủ.
+        if fv or submit_count == 0 or fixing:
             if any(not fv.get(k) for k in _GUARDED):
                 return {"verdict": "BLOCK", "reason": "form_incomplete"}
             facts = memory.get("verified_facts")
             stale = isinstance(facts, Mapping) and any(isinstance(v, Mapping) and v.get("status") == "needs_reverify" for v in facts.values())
-            if memory.get("_form_dirty") or stale or ctx.get("form_rebuilt"):
+            if not fixing and (memory.get("_form_dirty") or stale or ctx.get("form_rebuilt")):
                 return {"verdict": "BLOCK", "reason": "form_needs_reverify"}
 
     return {"verdict": "ALLOW", "reason": "passed_all_gates"}

@@ -146,8 +146,19 @@ def update_memory(
             _put_verified(memory, "selected_stamp", stamp, durability="durable", channel="dom_text", step=step, exact_text=stamp)
             memory["selected_stamp"] = stamp
             memory["unverified_hypotheses"][:] = [x for x in memory["unverified_hypotheses"] if not (isinstance(x, dict) and x.get("key") == "stamp_candidate")]
-    elif stamps and "selected_stamp" not in facts:
+    elif len(set(stamps)) == 1 and "selected_stamp" not in facts:
         _put_unverified(memory, "stamp_candidate", stamps[0], step=step)
+
+    # Bằng chứng mở khóa gián tiếp: hạ tầng ghi thêm 1 phòng vào `rooms_completed` (mở khóa xong runner chuyển
+    # phòng ngay nên dòng "đã mở" không bao giờ được chụp). Mã tem đang chờ của phòng vừa qua trở thành dữ kiện bền.
+    done = len((memory.get("progress_log") or {}).get("rooms_completed") or [])
+    if done > int(memory.get("_rooms_seen") or 0):
+        memory["_rooms_seen"] = done
+        cand = next((x for x in memory["unverified_hypotheses"] if isinstance(x, dict) and x.get("key") == "stamp_candidate"), None)
+        if cand and "selected_stamp" not in facts:
+            _put_verified(memory, "selected_stamp", str(cand["value"]), durability="durable", channel="action_result", step=step)
+            memory["selected_stamp"] = str(cand["value"])
+            memory["unverified_hypotheses"][:] = [x for x in memory["unverified_hypotheses"] if x is not cand]
 
     # 3.3 — Form dựng lại / có alert: hạ trạng thái form, giữ nguyên dữ kiện durable.
     invalid = any(isinstance(r, Mapping) and r.get("aria_invalid") for r in refs)
@@ -157,7 +168,8 @@ def update_memory(
         and re.search(r"tài khoản nhận|số tiền|mã tem", str(r.get("name") or ""), re.IGNORECASE)
         for r in refs
     )
-    if events["form_rebuilt"] or invalid or ((events["alert_appeared"] or alerts) and has_form):
+    # Dựng lại form thật luôn đi kèm lỗi; form_rebuilt đơn lẻ (vd. hiện thêm trường mới) không làm bẩn form.
+    if invalid or ((events["alert_appeared"] or alerts) and (has_form or events["form_rebuilt"])):
         if not memory.get("_form_dirty"):
             memory["_form_dirty_step"] = step
         memory["_form_dirty"] = True
