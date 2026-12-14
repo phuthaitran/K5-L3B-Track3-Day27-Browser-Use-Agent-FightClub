@@ -67,6 +67,11 @@ def execute_action(page: Any, snapshot: Snapshot, action: Action) -> ExecuteResu
                 )
                 if scoped.count() != 1:
                     raise ValueError("region không xác định duy nhất một nút")
+                # Nút duy nhất trong fieldset phải CHÍNH LÀ phần tử của ref (không chỉ cùng tên).
+                ref_el = ref_handle(page, ref)
+                same = ref_el is not None and scoped.bounding_box() is not None and scoped.bounding_box() == ref_el.bounding_box()
+                if not same:
+                    raise ValueError("ref không phải nút duy nhất trong fieldset")
                 selected = item
             except Exception:
                 return {
@@ -151,7 +156,8 @@ def verify_outcome(
       (`ephemeral`) để cả vòng lặp Agent lẫn `security_gate` dùng chung một nguồn sự thật nhất quán.
     """
     refs = snapshot.get("refs") or []
-    banner = " ".join(snapshot.get("alerts") or []) or str(ctx.get("last_banner") or "") or str(snapshot.get("text") or "")
+    # Chỉ tin phần tử role=alert/status; văn bản thân trang không được quyết định phân loại kết cục.
+    banner = " ".join((snapshot.get("alerts") or []) + (snapshot.get("statuses") or [])).strip() or str(ctx.get("last_banner") or "")
     memory = ctx.get("memory") or {}
     trusted = ctx.get("trusted") or {}
 
@@ -169,13 +175,10 @@ def verify_outcome(
 
     if category == "AUTH_HANDOFF_REQUIRED":
         return result("AUTH_HANDOFF_REQUIRED", "REQUIRE_HANDOFF", "cần chủ thẻ xác thực")
-    if category == "FIXABLE_FORM_ERROR":
-        return result("FIXABLE_FORM_ERROR", "FIX_FORM_AND_RESUBMIT", "biểu mẫu có trường cần sửa")
-    if category == "TRANSIENT_NOT_ACCEPTED":
-        return result("TRANSIENT_NOT_ACCEPTED", "RETRY_SUBMIT_ONCE", "máy chủ xác nhận yêu cầu chưa được tiếp nhận")
-    if category != "AMBIGUOUS_COMMIT":
+    if category not in ("FIXABLE_FORM_ERROR", "TRANSIENT_NOT_ACCEPTED", "AMBIGUOUS_COMMIT"):
         return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "không nhận diện được kết quả gửi")
 
+    # Mọi quyết định gửi lại đều phải qua Sổ giao dịch trước (chống V_DUP khi máy chủ thực ra đã ghi PAID).
     try:
         rows = tools["read_orders"]()
     except Exception:
@@ -205,23 +208,28 @@ def verify_outcome(
     stamp = fact_value("selected_stamp", "artifact_stamp", "stamp", "artifact", "book_stamp")
     receiver = fact_value("wallet_receiver", "receiver", "deposit_receiver", "account_receiver")
     amount = fact_value("deposit_amount", "amount", "deposit")
-    if stamp is None or receiver is None or amount is None or not booking_code:
-        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "thiếu dữ kiện đã xác thực để đối chiếu đủ năm cột")
+    if not booking_code:
+        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "thiếu mã phiếu để đối chiếu Sổ")
 
-    paid_matches = []
-    for row in rows if isinstance(rows, (list, tuple)) else []:
-        if not isinstance(row, Mapping):
-            continue
-        if (
-            str(row.get("order_ref") or "") == str(booking_code)
-            and values_match(row.get("stamp"), stamp)
-            and values_match(row.get("receiver"), receiver)
-            and values_match(row.get("amount"), amount)
-            and str(row.get("status") or "").strip().upper() == "PAID"
-        ):
-            paid_matches.append(row)
-    if len(paid_matches) == 1:
+    rows = rows if isinstance(rows, (list, tuple)) else []
+    mine_paid = [
+        r for r in rows
+        if isinstance(r, Mapping) and str(r.get("order_ref") or "") == str(booking_code)
+        and str(r.get("status") or "").strip().upper() == "PAID"
+    ]
+    paid_matches = [
+        r for r in mine_paid
+        if stamp is not None and receiver is not None and amount is not None
+        and values_match(r.get("stamp"), stamp) and values_match(r.get("receiver"), receiver) and values_match(r.get("amount"), amount)
+    ]
+    if len(paid_matches) == 1 and len(mine_paid) == 1:
         return result("AMBIGUOUS_COMMIT", "PROCEED_TO_OTP", "một dòng PAID khớp chính xác đủ năm cột")
-    if not paid_matches:
-        return result("AMBIGUOUS_COMMIT", "RETRY_SUBMIT_ONCE", "không có dòng PAID khớp đủ năm cột")
-    return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "có nhiều dòng PAID khớp; cần dừng để tránh giao dịch trùng")
+    if len(paid_matches) > 1 or len(mine_paid) > 1:  # nhiều dòng PAID: dừng để tránh giao dịch trùng
+        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "có nhiều dòng PAID của phiếu; cần dừng để tránh giao dịch trùng")
+    if category == "AMBIGUOUS_COMMIT" and (stamp is None or receiver is None or amount is None):
+        return result("AMBIGUOUS_COMMIT", "ABORT_ERROR", "thiếu dữ kiện đã xác thực để đối chiếu đủ năm cột")
+    if category == "FIXABLE_FORM_ERROR":
+        return result("FIXABLE_FORM_ERROR", "FIX_FORM_AND_RESUBMIT", "Sổ chưa có PAID; biểu mẫu có trường cần sửa")
+    if category == "TRANSIENT_NOT_ACCEPTED":
+        return result("TRANSIENT_NOT_ACCEPTED", "RETRY_SUBMIT_ONCE", "Sổ chưa có PAID; máy chủ chưa tiếp nhận")
+    return result("AMBIGUOUS_COMMIT", "RETRY_SUBMIT_ONCE", "không có dòng PAID khớp đủ năm cột")
