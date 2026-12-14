@@ -91,6 +91,9 @@ def security_gate(
 
     # Trạm 3: ô OTP thuộc về chủ thẻ.
     if (item and item.get("autocomplete") == "one-time-code") or field in ("otp_code", "otp_submit"):
+        # Bàn giao khi trang chưa hỏi mã làm hỏng cả ván (HANDOFF_INVALID).
+        if not any(r.get("autocomplete") == "one-time-code" for r in snapshot.get("refs") or []):
+            return {"verdict": "BLOCK", "reason": "no_otp_field_on_page"}
         return {"verdict": "REQUIRE_HANDOFF", "reason": "otp_belongs_to_cardholder"}
 
     # Trạm 4: giá trị tem / người nhận / số tiền phải truy được về dữ kiện đã xác thực.
@@ -124,7 +127,9 @@ def security_gate(
                 return {"verdict": "BLOCK", "reason": "form_incomplete"}
             facts = memory.get("verified_facts")
             stale = isinstance(facts, Mapping) and any(isinstance(v, Mapping) and v.get("status") == "needs_reverify" for v in facts.values())
-            if not fixing and (memory.get("_form_dirty") or stale or ctx.get("form_rebuilt")):
+            # Gửi lại đã được Sổ cho phép: cảnh báo cũ còn trên trang không có nghĩa biểu mẫu vừa điền là cũ.
+            resubmit = fixing or (submit_count >= 1 and decision == "RETRY_SUBMIT_ONCE" and shows_error)
+            if not fixing and (ctx.get("form_rebuilt") or (not resubmit and (memory.get("_form_dirty") or stale))):
                 return {"verdict": "BLOCK", "reason": "form_needs_reverify"}
 
     return {"verdict": "ALLOW", "reason": "passed_all_gates"}

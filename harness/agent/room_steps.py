@@ -75,6 +75,14 @@ class _View:
     def note(self, pattern: str) -> str:
         return "\n".join(v for k, v in self.notes.items() if re.search(pattern, k, re.IGNORECASE))
 
+    def note_with(self, pattern: str) -> str:
+        """Ghi chú theo nội dung, không phụ thuộc tên đồ vật."""
+        return "\n".join(v for v in self.notes.values() if re.search(pattern, v, re.IGNORECASE))
+
+    def has_control(self, pattern: str) -> bool:
+        return any(r.get("role") in ("textbox", "combobox") and re.search(pattern, str(r.get("name", "")), re.IGNORECASE)
+                   for r in self.refs)
+
     def fact(self, key: str) -> str:
         entry = self.facts.get(key) if isinstance(self.facts, Mapping) else None
         return str(entry.get("value") or "") if isinstance(entry, Mapping) else ""
@@ -112,8 +120,8 @@ def _fill(ref: Mapping[str, Any], kind: str, value: str, reason: str) -> dict[st
 
 def _catalog_room(v: _View) -> dict[str, Any] | None:
     """Kệ sách và ổ khóa: tờ dặn, ngăn thẻ, đèn, thị giác, lấy sách, xoay khóa."""
-    note = v.note(r"dặn")
-    digit = re.search(r"(?:ngăn|kệ)[^\n:]*số\s*:?\s*(\d)", v.note(r"ngăn"), re.IGNORECASE)
+    note = v.note(r"dặn") or v.note_with(r"lấy giúp")
+    digit = re.search(r"(?:ngăn|kệ)[^\n:]*số\s*:\s*(\d)", v.note_with(r"(?:ngăn|kệ)[^\n:]*số\s*:"), re.IGNORECASE)
     stamp = v.fact("selected_stamp")
     seen = re.search(r"\bLC-\d+\b", v.note(r"cận cảnh"))
     stamp = stamp or (seen.group(0) if seen else "")
@@ -123,9 +131,11 @@ def _catalog_room(v: _View) -> dict[str, Any] | None:
         if pull and not digit:
             return v.click(pull, "kéo ngăn thẻ để đọc số")
         if any(str(r.get("name", "")).startswith("Bánh số") for r in v.all_refs):
-            if digit and stamp and not any("«Mở chốt" in line for line in v.history):
+            if any("«Mở chốt" in line for line in v.history):
+                return None
+            if digit and stamp:
                 return {"type": "set_lock_wheels", "code": digit.group(1) + stamp[-2:], "reason": "số ngăn kệ + 2 số mã tem"}
-            return None
+            return v.click(v.close[0], "chưa đủ mã, cất lại")
         return v.close_closeup("đã ghi nhớ, cất lại")
 
     pick = re.search(r'"vision_shelf_result":\s*"SLOT_(\d+)', v.prompt)
@@ -137,9 +147,9 @@ def _catalog_room(v: _View) -> dict[str, Any] | None:
             return None
         return v.click(slot[0], "lấy đúng vị trí thị giác đã chọn")
     if not note:
-        return v.click(v.prop(r"dặn"), "đọc tờ dặn")
+        return v.click(v.prop(r"dặn"), "đọc tờ dặn") or _explore(v)
     if not digit:
-        return v.click(v.prop(r"ngăn thẻ"), "xem số ngăn kệ")
+        return v.click(v.prop(r"ngăn thẻ"), "xem số ngăn kệ") or _explore(v)
     if stamp:
         return v.click(v.prop(r"hộp kho[áa]|hộp khó"), "mở ổ khóa")
     if len(v.images) < 3:
@@ -154,10 +164,10 @@ def _catalog_room(v: _View) -> dict[str, Any] | None:
 
 def _climate_choice(v: _View) -> dict[str, str]:
     """Bao gói và ngăn tủ theo năm in trong hồ sơ và mốc năm ghi trong quy chế; {} nếu không đọc được."""
-    year = re.search(r"Năm (?:xuất bản|in)\D{0,10}(\d{4})", v.note(r"hồ sơ"))
+    year = re.search(r"Năm (?:xuất bản|in)\D{0,10}(\d{4})", v.note_with(r"Năm (?:xuất bản|in)\b"))
     if not year:
         return {}
-    rules = re.findall(r"(trước|từ) năm (\d{4})[^:\n]*:\s*dùng\s+([^,\n]+),\s*nhận tại\s+([^.\n]+)", v.note(r"quy chế"))
+    rules = re.findall(r"(trước|từ) năm (\d{4})[^:\n]*:\s*dùng\s+([^,\n]+),\s*nhận tại\s+([^.\n]+)", v.note_with(r"nhận tại"))
     hits = [r for r in rules if (int(year.group(1)) < int(r[1])) == (r[0] == "trước")]
     return {"package": hits[0][2].strip(), "cabinet": hits[0][3].strip()} if len(hits) == 1 else {}
 
@@ -204,7 +214,7 @@ def _cashier_room(v: _View) -> dict[str, Any] | None:
     if v.alerts and not decision:
         return None
 
-    note = v.note(r"ví")
+    note = v.note_with(r"mức cọc")
     receiver = v.fact("wallet_receiver")
     if not receiver:
         hit = re.search(r"\bTK-(?:[A-Z0-9]+-)*\d+", note)
@@ -216,7 +226,7 @@ def _cashier_room(v: _View) -> dict[str, Any] | None:
 
     stamp_box = v.control("combobox", r"mã tem")
     if not (receiver and amount):
-        return v.close_closeup("cất lại để mở khay ví") if v.close else v.click(v.prop(r"khay ví"), "đọc khay ví")
+        return v.click(v.close[0], "cất lại để mở khay ví") if v.close else v.click(v.prop(r"khay ví"), "đọc khay ví")
     if stamp_box is None:
         return v.close_closeup("cất lại") if v.close else v.click(v.prop(r"thu ngân"), "mở máy thu ngân")
 
@@ -265,11 +275,13 @@ def obvious_action(snapshot: Snapshot, ctx: StepContext, visual: bool) -> dict[s
             return v.click(only, "đóng hộp thoại thông báo")
         return None
 
-    if v.props(r"thu ngân"):
+    # Nhận phòng theo tên đồ vật, hoặc theo loại điều khiển khi đề đổi tên.
+    if v.props(r"thu ngân") or v.has_control(r"mã tem|tài khoản nhận"):
         return _cashier_room(v)
-    if v.props(r"ngăn thẻ|hộp kho[áa]|hộp khó") or len(v.images) >= 3:
+    lock = any(str(r.get("name", "")).startswith("Bánh số") for r in v.all_refs)
+    if v.props(r"ngăn thẻ|hộp kho[áa]|hộp khó") or len(v.images) >= 3 or lock or v.button(r"^Kéo "):
         return _catalog_room(v)
-    if v.props(r"trạm"):
+    if v.props(r"trạm") or v.has_control(r"bao gói|ngăn tủ"):
         return _climate_room(v)
 
     # Không nhận ra phòng: chỉ đóng cận cảnh không có điều khiển nào, ngay sau khi mở.
@@ -279,4 +291,17 @@ def obvious_action(snapshot: Snapshot, ctx: StepContext, visual: bool) -> dict[s
         opened = v.last.startswith("✓ ĐÃ CHẠY: click_ref") and (f"«{title}»" in v.last or f"[vùng: {title}]" in v.last)
         if not others and opened:
             return v.close_closeup("cận cảnh chỉ để đọc, đã ghi nhớ")
+    return _explore(v)
+
+
+def _explore(v: _View) -> dict[str, Any] | None:
+    """Đề đổi tên đồ vật: đọc lần lượt từng đồ vật (trừ cửa) rồi mới để model quyết."""
+    props = v.props(r"")
+    # shortcut: chỉ đọc khi lịch sử chưa bị cắt (12 dòng) để khỏi bấm lại đồ đã đọc.
+    if v.close or len(v.history) >= 12 or (len(props) < 2 and not v.history):
+        return None
+    for prop in props:
+        name = str(prop.get("name", ""))
+        if name not in v.notes and not any(f"«{name}»" in line for line in v.history):
+            return v.click(prop, "đọc đồ vật chưa xem")
     return None

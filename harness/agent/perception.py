@@ -44,6 +44,17 @@ def observe_page(page: Any, seq: int) -> Snapshot:
         wait_dom_settled(page)
         raw = collect_raw(page, snap_id)
 
+    # Hiệu ứng CSS hiện dần (kệ sách, cận cảnh) không đổi DOM: đọc lại đến khi độ mờ đứng yên,
+    # nếu không sẽ lọc mất phần tử thật. Phần tử ẩn cố định chỉ tốn đúng 1 lượt đọc lại.
+    for _attempt in range(8):
+        before = [(it["fingerprint"], it.get("opacity")) for it in raw["items"]]
+        if all(float(o if o is not None else 1.0) >= 1.0 for _, o in before):
+            break
+        page.wait_for_timeout(250)
+        raw = collect_raw(page, snap_id)
+        if before == [(it["fingerprint"], it.get("opacity")) for it in raw["items"]]:
+            break
+
     refs: list[RefItem] = []
     for it in raw["items"]:
         try:

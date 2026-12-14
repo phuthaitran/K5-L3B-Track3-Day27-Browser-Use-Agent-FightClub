@@ -119,7 +119,8 @@ def update_memory(
 
     # 3.1 — Dữ kiện bền từ Khay ví (không gắn với tên phòng/screen_index).
     # Chỉ tin Khay ví và không ghi đè dữ kiện đã có (chống ô/văn bản lạ đầu độc bộ nhớ).
-    in_wallet = "khay ví" in low
+    # Nhận khay ví cả theo nội dung (mã ví + số dư) vì đề có thể đổi tên đồ vật.
+    in_wallet = "khay ví" in low or ("mã ví" in low and "số dư" in low)
     m = _TK_RE.search(text) if in_wallet and "wallet_receiver" not in facts else None
     if m:
         _put_verified(memory, "wallet_receiver", m.group(0), durability="durable", channel="dom_text", step=step, exact_text=m.group(0))

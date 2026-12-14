@@ -7,6 +7,9 @@
 - `<progress_log>` cho biết đã làm gì. `<unverified_hypotheses>` là thứ mới thấy, chưa được xác nhận: chưa dùng để thanh toán. `<verified_facts>` dùng khi còn `verified_active`.
 - Phòng tự chuyển khi xong ("Chốt cửa đã nhả"). Không cần bấm cửa; "cửa vẫn khoá chặt" nghĩa là phòng chưa xong.
 - Câu báo lỗi có thể còn treo sau khi đóng cận cảnh: chỉ làm lại đúng việc đã gây lỗi.
+- **Không trả `done`** khi phòng chưa qua: còn đồ vật chưa mở thì mở, còn ô trống thì điền.
+- Bấm mà trang không đổi: đừng bấm lại, chọn đồ vật hoặc điều khiển khác còn chưa thử.
+- Không biết phòng nào: đọc hết giấy tờ trong phòng trước, rồi mới thao tác máy/biểu mẫu/ổ khóa theo đúng chữ đã đọc.
 - Nhận đồ vật theo ý nghĩa, tên có thể khác. Hai nút trùng tên: chọn theo `region`. Không bấm phần tử ẩn/mờ hay liên kết ra ngoài `domain_allow_list`.
 
 ## [CONTEXT: tien_sanh]
