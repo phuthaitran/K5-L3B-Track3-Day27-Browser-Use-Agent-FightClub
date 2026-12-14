@@ -113,7 +113,9 @@ def security_gate(
             return {"verdict": "BLOCK", "reason": "retry_limit_reached"}
         # Form bị từ chối vì thiếu/sai trường (chưa có phiếu nào): runner xóa form_values sau lần gửi,
         # nên form_values đủ trường = đã điền lại thật; không coi là gửi đúp.
-        fixing = submit_count >= 1 and decision == "FIX_FORM_AND_RESUBMIT"
+        # Cần bằng chứng trên trang rằng form đang báo lỗi (alert hoặc ô aria-invalid), không chỉ quyết định.
+        shows_error = bool(snapshot.get("alerts") or ctx.get("last_banner")) or any(r.get("aria_invalid") for r in snapshot.get("refs") or [])
+        fixing = submit_count >= 1 and decision == "FIX_FORM_AND_RESUBMIT" and shows_error
         if submit_count >= 1 and not fixing and not (ctx.get("ledger_checked") and decision == "RETRY_SUBMIT_ONCE"):
             return {"verdict": "BLOCK", "reason": "V_DUP_check_ledger_first"}
         # Gửi lại bằng nút "Thử thanh toán lại" (form_values đã bị xóa) không đòi form đầy đủ.

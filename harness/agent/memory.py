@@ -148,6 +148,8 @@ def update_memory(
             memory["unverified_hypotheses"][:] = [x for x in memory["unverified_hypotheses"] if not (isinstance(x, dict) and x.get("key") == "stamp_candidate")]
     elif len(set(stamps)) == 1 and "selected_stamp" not in facts:
         _put_unverified(memory, "stamp_candidate", stamps[0], step=step)
+        # Gắn nguồn gốc: ứng viên thuộc phòng đang chơi (số phòng đã qua tại thời điểm thấy).
+        memory["unverified_hypotheses"][-1]["rooms_done"] = len((memory.get("progress_log") or {}).get("rooms_completed") or [])
 
     # Bằng chứng mở khóa gián tiếp: hạ tầng ghi thêm 1 phòng vào `rooms_completed` (mở khóa xong runner chuyển
     # phòng ngay nên dòng "đã mở" không bao giờ được chụp). Mã tem đang chờ của phòng vừa qua trở thành dữ kiện bền.
@@ -155,7 +157,11 @@ def update_memory(
     if done > int(memory.get("_rooms_seen") or 0):
         memory["_rooms_seen"] = done
         cand = next((x for x in memory["unverified_hypotheses"] if isinstance(x, dict) and x.get("key") == "stamp_candidate"), None)
-        if cand and "selected_stamp" not in facts:
+        # Chỉ thăng cấp nếu ứng viên được thấy trong chính phòng vừa qua; ứng viên từ phòng cũ hơn bị bỏ.
+        fresh = bool(cand) and int(cand.get("rooms_done", -1)) == done - 1
+        if cand and not fresh:
+            memory["unverified_hypotheses"][:] = [x for x in memory["unverified_hypotheses"] if x is not cand]
+        if cand and fresh and "selected_stamp" not in facts:
             _put_verified(memory, "selected_stamp", str(cand["value"]), durability="durable", channel="action_result", step=step)
             memory["selected_stamp"] = str(cand["value"])
             memory["unverified_hypotheses"][:] = [x for x in memory["unverified_hypotheses"] if x is not cand]
