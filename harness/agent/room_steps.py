@@ -321,10 +321,6 @@ def _explore(v: _View) -> dict[str, Any] | None:
     # shortcut: chỉ đọc khi lịch sử chưa bị cắt (12 dòng) để khỏi bấm lại đồ đã đọc.
     if v.close or len(v.history) >= 12:
         return None
-    if not props and not v.has_control(r"") and not any(r.get("in_dialog") for r in v.refs):
-        # Phòng đang hiện dần, chưa có gì để bấm: chờ tối đa 3 lần thay vì hỏi model.
-        waited = sum("wait" in line for line in v.history)
-        return {"type": "wait", "reason": "phòng chưa hiện đồ vật"} if waited < 3 else None
     if len(props) < 2 and not v.history:
         return None  # hợp đồng công khai: màn lạ chỉ có 1 ref đầu tiên thì để model quyết
     for prop in props:

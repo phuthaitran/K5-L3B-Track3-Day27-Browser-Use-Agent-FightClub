@@ -38,7 +38,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     shelf = sum(1 for r in refs if r.get("role") == "img") >= 3
     return {
         "model": cheapest_chat_model(),
-        "reasoning_effort": "low",
+        "reasoning_effort": "none",
         "max_output_tokens": None,
         "temperature": 0,
         "send_image": False,
