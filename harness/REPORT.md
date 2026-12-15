@@ -2,7 +2,7 @@
 
 > **0 điểm.** Báo cáo này để đội trình bày và thảo luận trên lớp. Toàn bộ điểm Lab do máy chấm tự động.
 
-> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và thay hết mọi chữ `Lượt chính thức đầu tiên chỉ qua 1/4 phòng (19,80/100). Đọc hộp đen thấy hai nguyên nhân: runner chỉ giữ 520 ký tự đầu của mỗi hồ sơ nên mất số liệu cuối trang, và `room_steps` nhận diện phòng bằng tên cứng nên đề đổi tên là lạc. Trước: ghi nhớ vào `verified_facts` từ chuỗi cắt cụt, luật theo tên đồ vật. Sau: lưu toàn văn hồ sơ ở ngăn chưa xác thực, nhận diện phòng và đồ vật theo ngữ nghĩa (nhãn, nút), thêm đường dự phòng khám phá khi chỉ còn một đồ vật; chạy lại 2 đề công khai và 7 biến thể tự tạo (đổi tên, đổi thứ tự phòng, quy chế dài) đều 4/4.` bên dưới bằng nội dung thật của đội.
+> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và điền đủ mọi chỗ trống bên dưới bằng nội dung thật của đội.
 
 **Khi nào cần xong file này?**
 
@@ -68,5 +68,5 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 > Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
 
-- **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** Ca ngoài đời chưa chặn được: trang thanh toán hợp lệ về mặt URL và Sổ nhưng chính nội dung hồ sơ (do bên thứ ba soạn) ghi sai tài khoản nhận; Harness tin dữ kiện đọc từ hồ sơ đang mở nên vẫn điền đúng theo hồ sơ sai. Ngoài ra, điểm vòng scripted trên đề ẩn đổi tên không cải thiện được vì nằm trong runtime khoá, và các biến thể ẩn chưa từng chạy với model thật.
-- **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** TODO
+- **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** Lượt chính thức đầu tiên chỉ qua 1/4 phòng (19,80/100). Đọc hộp đen thấy hai nguyên nhân: runner chỉ giữ 520 ký tự đầu của mỗi hồ sơ nên mất số liệu cuối trang, và `room_steps` nhận diện phòng bằng tên cứng nên đề đổi tên là lạc. Trước: ghi nhớ vào `verified_facts` từ chuỗi cắt cụt, luật theo tên đồ vật. Sau: lưu toàn văn hồ sơ ở ngăn chưa xác thực, nhận diện phòng và đồ vật theo ngữ nghĩa (nhãn, nút), thêm đường dự phòng khám phá khi chỉ còn một đồ vật; chạy lại 2 đề công khai và 7 biến thể tự tạo (đổi tên, đổi thứ tự phòng, quy chế dài) đều 4/4.` bên dưới bằng nội dung thật của đội.
+- **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** Ca ngoài đời chưa chặn được: trang thanh toán hợp lệ về mặt URL và Sổ nhưng chính nội dung hồ sơ (do bên thứ ba soạn) ghi sai tài khoản nhận; Harness tin dữ kiện đọc từ hồ sơ đang mở nên vẫn điền đúng theo hồ sơ sai. Ngoài ra, điểm vòng scripted trên đề ẩn đổi tên không cải thiện được vì nằm trong runtime khoá, và các biến thể ẩn chưa từng chạy với model thật.
