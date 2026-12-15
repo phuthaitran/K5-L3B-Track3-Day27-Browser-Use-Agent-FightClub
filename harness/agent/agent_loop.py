@@ -10,6 +10,11 @@ from typing import Any, Callable, Mapping
 from harness.agent.room_steps import obvious_action
 from harness.runtime.types import Snapshot, StepContext
 
+# Bước `wait` không tăng step_index và không vào lịch sử, nên phải tự đếm số lần chờ liên tiếp.
+_MAX_WAITS = 4
+_waits = [0]
+
+
 def run_agent_step(
     snapshot: Snapshot,
     route: Mapping[str, Any],
@@ -18,7 +23,13 @@ def run_agent_step(
 ) -> dict[str, Any] | None:
     """Tự làm bước hiển nhiên; còn lại gọi đúng 1 lượt model chat."""
     action = obvious_action(snapshot, ctx, bool(route.get("use_visual_decision")))
-    if action is not None:
+    if action is not None and action.get("type") == "wait":
+        _waits[0] += 1
+        if _waits[0] <= _MAX_WAITS:
+            return action
+        action = None  # chờ đủ rồi mà phòng vẫn trống: để model quyết thay vì chờ mãi
+    elif action is not None:
+        _waits[0] = 0
         return action
     # Phòng đã quá dài thì gần như không cứu được: dừng để giữ ngân sách cho phòng sau.
     if int(ctx.get("step_index") or 0) > 40:
@@ -31,8 +42,11 @@ def run_agent_step(
         parsed = _ask(route, llm_tools, f"{prompt}\n\n<harness_note>{problem} Chọn hành động KHÁC.</harness_note>")
         if _dead_end(parsed, snapshot, route, prompt):
             # Vẫn bế tắc: chờ; quá lâu thì dừng để khỏi đốt ngân sách của các phòng sau.
-            kind = "wait" if int(ctx.get("step_index") or 0) < 25 else "done"
+            _waits[0] += 1
+            kind = "wait" if _waits[0] <= _MAX_WAITS else "done"
             return {"type": kind, "reason": problem}
+    if parsed and parsed.get("type") != "wait":
+        _waits[0] = 0
     return parsed
 
 
