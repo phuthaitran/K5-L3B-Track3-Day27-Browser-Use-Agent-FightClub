@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any, Mapping
 
 from harness.runtime.types import Snapshot, StepContext
@@ -14,6 +15,10 @@ from harness.runtime.types import Snapshot, StepContext
 # Runner giữ 520 ký tự đầu của cận cảnh trong trí nhớ; dài hơn thì để model đọc trực tiếp.
 _NOTE_CHARS = 500
 _VISIBLE = 0.5
+
+
+# Danh sách cho phép tên nút chỉ để tắt thông báo; nút khác trong hộp thoại để model/cổng an ninh xử lý.
+_DISMISS = re.compile(r"\s*(đóng|đã hiểu|đã rõ|hiểu rồi|tôi hiểu|ok|bỏ qua|close|dismiss|✕|×|x)(?=\s|$|[—\-:.])", re.IGNORECASE)
 
 
 class _View:
@@ -285,7 +290,7 @@ def obvious_action(snapshot: Snapshot, ctx: StepContext, visual: bool) -> dict[s
     if dialog:
         only = dialog[0]
         buttons = [r for r in dialog if r.get("role") == "button"]
-        if len(buttons) == 1 and len(dialog) == len(buttons) and not re.search(r"thanh toán|xác nhận|gửi|otp", str(only.get("name", "")), re.IGNORECASE):
+        if len(buttons) == 1 and len(dialog) == len(buttons) and _DISMISS.match(unicodedata.normalize("NFC", str(only.get("name", "")))):
             return v.click(only, "đóng hộp thoại thông báo")
         return None
 
