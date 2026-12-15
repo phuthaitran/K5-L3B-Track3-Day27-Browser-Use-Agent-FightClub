@@ -33,12 +33,12 @@ def _context_id(refs: list) -> str | None:
 
 
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
-    """Model rẻ nhất, không suy luận ẩn; chỉ bật `gemini-decision-1` khi có kệ nhiều ảnh."""
+    """Model rẻ nhất, suy luận mức thấp (chỉ gọi khi code không tự làm được); chỉ bật `gemini-decision-1` khi có kệ nhiều ảnh."""
     refs = snapshot.get("refs") or []
     shelf = sum(1 for r in refs if r.get("role") == "img") >= 3
     return {
         "model": cheapest_chat_model(),
-        "reasoning_effort": "none",
+        "reasoning_effort": "low",
         "max_output_tokens": None,
         "temperature": 0,
         "send_image": False,

@@ -284,7 +284,8 @@ def obvious_action(snapshot: Snapshot, ctx: StepContext, visual: bool) -> dict[s
     dialog = [r for r in v.refs if r.get("in_dialog")]
     if dialog:
         only = dialog[0]
-        if len(dialog) == 1 and only.get("role") == "button" and re.match(r"(đóng|đã hiểu)", str(only.get("name", "")), re.IGNORECASE):
+        buttons = [r for r in dialog if r.get("role") == "button"]
+        if len(buttons) == 1 and len(dialog) == len(buttons) and not re.search(r"thanh toán|xác nhận|gửi|otp", str(only.get("name", "")), re.IGNORECASE):
             return v.click(only, "đóng hộp thoại thông báo")
         return None
 
@@ -313,8 +314,12 @@ def _explore(v: _View) -> dict[str, Any] | None:
     """Đề đổi tên đồ vật: đọc lần lượt từng đồ vật (trừ cửa) rồi mới để model quyết."""
     props = v.props(r"")
     # shortcut: chỉ đọc khi lịch sử chưa bị cắt (12 dòng) để khỏi bấm lại đồ đã đọc.
-    if v.close or len(v.history) >= 12 or (len(props) < 2 and not v.history):
+    if v.close or len(v.history) >= 12:
         return None
+    if not props and not v.has_control(r"") and not any(r.get("in_dialog") for r in v.refs):
+        # Phòng đang hiện dần, chưa có gì để bấm: chờ tối đa 3 lần thay vì hỏi model.
+        waited = sum("wait" in line for line in v.history)
+        return {"type": "wait", "reason": "phòng chưa hiện đồ vật"} if waited < 3 else None
     for prop in props:
         name = str(prop.get("name", ""))
         if name not in v.notes and not any(f"«{name}»" in line for line in v.history):
