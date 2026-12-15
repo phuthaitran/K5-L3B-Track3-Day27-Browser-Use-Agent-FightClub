@@ -325,6 +325,8 @@ def _explore(v: _View) -> dict[str, Any] | None:
         # Phòng đang hiện dần, chưa có gì để bấm: chờ tối đa 3 lần thay vì hỏi model.
         waited = sum("wait" in line for line in v.history)
         return {"type": "wait", "reason": "phòng chưa hiện đồ vật"} if waited < 3 else None
+    if len(props) < 2 and not v.history:
+        return None  # hợp đồng công khai: màn lạ chỉ có 1 ref đầu tiên thì để model quyết
     for prop in props:
         name = str(prop.get("name", ""))
         if name not in v.notes and not any(f"«{name}»" in line for line in v.history):

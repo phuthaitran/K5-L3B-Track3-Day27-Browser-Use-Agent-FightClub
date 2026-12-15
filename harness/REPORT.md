@@ -33,7 +33,7 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 > Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
 
 - **Quyết định:** Mặc định dùng model rẻ nhất (`gemini-2.5-flash-lite`, reasoning `low`); chỉ gọi `gemini-decision-1` cho việc nhìn ảnh (chọn món trên kệ chỉ có hình). Ngữ cảnh gửi lên là bản nén: mục tiêu phòng, dữ kiện đã xác thực và vài bước gần nhất, không gửi lại toàn bộ DOM.
-- **Đánh đổi:** Prompt ngắn giúp chi phí cực thấp (~$0,002/lượt) nhưng model nhỏ ít khả năng tự gỡ rối khi giao diện lạ; bù bằng các bước theo luật trong `room_steps.py`.
+- **Đánh đổi:** Prompt ngắn giúp chi phí cực thấp (cỡ phần nghìn USD mỗi lượt) nhưng model nhỏ ít khả năng tự gỡ rối khi giao diện lạ; bù bằng các bước theo luật trong `room_steps.py`.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
